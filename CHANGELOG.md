@@ -1,5 +1,23 @@
 # Changelog
 
+## Version 2.2.0
+
+### Neu
+- **Selbstaktualisierung**: Der Installer prüft und installiert Updates aus seinem eigenen Repository (Quelle editierbar).
+- **Themes**: Installation und Synchronisierung von Themes.
+- **Editierbare Pfade**: Unterordner im Repository und Zielordner pro Projekt; ohne Angabe gilt das bisherige Verhalten.
+
+### Geändert
+- Code in Klassen aufgeteilt (`includes/`); Formular und Projekt-Sync nutzen dieselbe Deploy-Logik.
+- Neuinstallationen werden erst geklont und geprüft und dann getauscht: Bei Fehlern bleibt die laufende Version erhalten.
+- Projekt-Sync installiert fehlende Plugins und ersetzt Ordner ohne passendes `.git` (mit Backup), statt abzubrechen.
+
+### Fehlerbehebungen / Sicherheit
+- Access-Token wird nicht mehr an den Browser ausgeliefert und beim Aktualisieren nicht mehr in `.git/config` geschrieben.
+- Nonce-Prüfung für das Installationsformular, Rechteprüfung für alle AJAX-Aktionen.
+- Bearbeiten privater Projekte verlor die gespeicherte Version, weil die Tags ohne Token abgefragt wurden.
+- Versionsabfrage schlug bei Repository-Namen fehl, die auf „g“, „i“ oder „t“ enden.
+
 ## Version 2.1.3
 
 ### Fehlerbehebungen

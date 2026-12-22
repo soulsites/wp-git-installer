@@ -1,390 +1,304 @@
-jQuery(document).ready(function() {
-    var versionTimer;
+/**
+ * Formularfelder eines Projekts. Wird für das Installationsformular (prefix '')
+ * und den Bearbeiten-Dialog (prefix 'edit_') verwendet.
+ */
+class GithubProjectFields {
+    constructor(prefix, loadingSelector) {
+        this.prefix = prefix;
+        this.loading = jQuery(loadingSelector);
+        this.timer = null;
+        this.requestId = 0;
+        this.bindEvents();
+        this.updateTarget();
+    }
 
-    // Show/hide access token field based on private checkbox
-    jQuery('#is_private').change(function() {
-        if(this.checked) {
-            jQuery('#access_token_section').slideDown();
+    field(name) {
+        return jQuery('#' + this.prefix + name);
+    }
+
+    bindEvents() {
+        this.field('is_private').on('change', () => {
+            this.togglePrivate(true);
+            this.loadVersions();
+        });
+        this.field('repo_url').add(this.field('access_token')).on('input', () => {
+            clearTimeout(this.timer);
+            this.timer = setTimeout(() => this.loadVersions(), 800);
+        });
+        this.field('type').on('change', () => this.updateTarget());
+        this.field('repo_url').add(this.field('source_path')).on('input', () => this.updateTarget());
+    }
+
+    togglePrivate(animate) {
+        var isPrivate = this.field('is_private').is(':checked');
+        var section = this.field('access_token_section');
+
+        if (animate) {
+            section[isPrivate ? 'slideDown' : 'slideUp']();
         } else {
-            jQuery('#access_token_section').slideUp();
-            jQuery('#access_token').val('');
+            section.toggle(isPrivate);
         }
-        // Reload versions when private status changes
-        loadVersions();
-    });
-
-    // Show/hide project name field based on save as project checkbox
-    jQuery('#save_as_project').change(function() {
-        if(this.checked) {
-            jQuery('#project_name_section').slideDown();
-            // Pre-fill project name from repo URL if empty
-            if(!jQuery('#project_name').val()) {
-                var repoUrl = jQuery('#repo_url').val();
-                if(repoUrl) {
-                    var repoName = repoUrl.split('/').pop().replace('.git', '');
-                    jQuery('#project_name').val(repoName.charAt(0).toUpperCase() + repoName.slice(1));
-                }
-            }
-        } else {
-            jQuery('#project_name_section').slideUp();
+        if (!isPrivate) {
+            this.field('access_token').val('');
         }
-    });
+    }
 
-    // Load versions when repo URL or access token changes
-    jQuery('#repo_url, #access_token').on('input', function() {
-        clearTimeout(versionTimer);
-        versionTimer = setTimeout(loadVersions, 800);
-    });
+    repoName() {
+        return this.field('repo_url').val().trim().replace(/\/+$/, '').split('/').pop().replace(/\.git$/, '');
+    }
 
-    // Load versions function
-    function loadVersions() {
-        var repoUrl = jQuery('#repo_url').val();
-        var isPrivate = jQuery('#is_private').is(':checked');
-        var accessToken = jQuery('#access_token').val();
+    /** Zeigt den Standard-Zielordner als Platzhalter (Logik wie AGPI_Project::get_target_name). */
+    updateTarget() {
+        var isTheme = this.field('type').val() === 'theme';
+        var sourcePath = this.field('source_path').val().trim().replace(/^\/+|\/+$/g, '');
+        var name = sourcePath ? sourcePath.split('/').pop() : this.repoName().toLowerCase();
 
-        // Clear previous state
-        jQuery('#version_section').hide();
-        jQuery('#version').html('<option value="">-- Bitte warten, lade Versionen... --</option>');
+        this.field('target_dir').attr('placeholder', name ? 'Standard: ' + name : 'Standard: Name des Repositories');
+        this.field('target_dir_section').find('.github-target-root').text(isTheme ? 'wp-content/themes/' : 'wp-content/plugins/');
+    }
 
-        if (!repoUrl || repoUrl.length < 10) {
+    values() {
+        return {
+            type: this.field('type').val(),
+            repo_url: this.field('repo_url').val(),
+            source_path: this.field('source_path').val(),
+            target_dir: this.field('target_dir').val(),
+            is_private: this.field('is_private').is(':checked'),
+            access_token: this.field('access_token').val(),
+            version: this.field('version').val(),
+            respect_gitignore: this.field('respect_gitignore').is(':checked')
+        };
+    }
+
+    /** Wird vom Bearbeiten-Dialog überschrieben (Server nutzt dann den gespeicherten Token). */
+    projectId() {
+        return '';
+    }
+
+    setVersionOptions(emptyLabel, versions, selected) {
+        var select = this.field('version').empty();
+
+        select.append(jQuery('<option></option>').val('').text(emptyLabel));
+        // Die gespeicherte Version immer anbieten, sonst ginge sie beim Speichern verloren.
+        if (selected && versions.indexOf(selected) === -1) {
+            versions = [selected].concat(versions);
+        }
+        versions.forEach(version => select.append(jQuery('<option></option>').val(version).text(version)));
+        select.val(selected || '');
+    }
+
+    loadVersions(selected) {
+        var requestId = ++this.requestId;
+        var values = this.values();
+
+        selected = selected === undefined ? values.version : selected;
+        this.setVersionOptions('-- Bitte warten, lade Versionen... --', [], selected);
+
+        if (!values.repo_url || values.repo_url.length < 10) {
             return;
         }
 
-        // Show loading
-        jQuery('#version_section').slideDown();
-        jQuery('#version-loading').show();
+        this.field('version_section').slideDown();
+        this.loading.show();
 
-        jQuery.ajax({
-            url: github_installer.ajax_url,
-            type: 'POST',
-            data: {
-                action: 'get_github_versions',
-                nonce: github_installer.nonce,
-                repo_url: repoUrl,
-                is_private: isPrivate,
-                access_token: accessToken
-            },
-            success: function(response) {
-                jQuery('#version-loading').hide();
-
-                if (response.success && response.data.length > 0) {
-                    var versions = response.data;
-                    var versionSelect = jQuery('#version');
-                    versionSelect.empty();
-                    versionSelect.append(jQuery('<option></option>').attr('value', '').text('-- Wählen Sie eine Version --'));
-                    jQuery.each(versions, function(index, version) {
-                        versionSelect.append(jQuery('<option></option>').attr('value', version).text(version));
-                    });
-                    jQuery('#version_section').slideDown();
-                } else {
-                    jQuery('#version').html('<option value="">Keine Versionen/Tags gefunden</option>');
-                    console.error('Keine Versionen gefunden:', response.data);
-                }
-            },
-            error: function(xhr, status, error) {
-                jQuery('#version-loading').hide();
-                jQuery('#version').html('<option value="">Fehler beim Laden der Versionen</option>');
-                console.error('Fehler beim Laden der Versionen:', error);
+        GithubInstallerApi.post('get_github_versions', {
+            project_id: this.projectId(),
+            repo_url: values.repo_url,
+            is_private: values.is_private,
+            access_token: values.access_token
+        }).then(
+            versions => ['-- Neuester Stand (Standard-Branch) --', versions],
+            error => {
+                console.error('[WP-Git-Installer] Versionen:', error.message);
+                return ['Keine Versionen/Tags gefunden (Standard-Branch)', []];
+            }
+        ).then(result => {
+            // Antwort einer überholten Anfrage verwerfen
+            if (requestId === this.requestId) {
+                this.loading.hide();
+                this.setVersionOptions(result[0], result[1], this.field('version').val());
             }
         });
     }
+}
 
-    // Form validation before submit
-    jQuery('#github-project-form').on('submit', function(e) {
-        var saveAsProject = jQuery('#save_as_project').is(':checked');
-        var projectName = jQuery('#project_name').val();
-        var repoUrl = jQuery('#repo_url').val();
-        var version = jQuery('#version').val();
+class GithubInstallerApi {
+    /** Liefert die Antwortdaten oder schlägt mit {message, debug} fehl. */
+    static post(action, data) {
+        return new Promise((resolve, reject) => {
+            jQuery.ajax({
+                url: github_installer.ajax_url,
+                type: 'POST',
+                data: Object.assign({ action: action, nonce: github_installer.nonce }, data),
+                success: response => {
+                    if (response && response.success) {
+                        resolve(response.data);
+                        return;
+                    }
+                    var error = response ? response.data : null;
+                    reject(error && typeof error === 'object' ? error : { message: error || 'Unbekannter Fehler' });
+                },
+                error: (xhr, textStatus, errorThrown) => {
+                    reject({ message: 'Verbindungsfehler: HTTP ' + xhr.status + ' ' + (errorThrown || textStatus) });
+                }
+            });
+        });
+    }
+}
 
-        // Check if save as project is checked but no project name
-        if (saveAsProject && !projectName) {
-            e.preventDefault();
+class GithubEditModal {
+    constructor() {
+        this.modal = jQuery('#edit-project-modal');
+        this.form = jQuery('#edit-project-form');
+        this.saveButton = jQuery('#save-project-btn');
+        this.fields = new GithubProjectFields('edit_', '#edit-version-loading');
+        this.fields.projectId = () => jQuery('#edit_project_id').val();
+        this.bindEvents();
+    }
+
+    bindEvents() {
+        jQuery(document).on('click', '.github-edit-btn', event => this.open(jQuery(event.currentTarget).data('project-id')));
+        jQuery(document).on('click', '.github-modal-close, .github-modal-overlay', () => this.close());
+        this.form.on('submit', event => {
+            event.preventDefault();
+            this.save();
+        });
+    }
+
+    open(projectId) {
+        GithubInstallerApi.post('get_github_project', { project_id: projectId }).then(project => {
+            var isSelf = project.id === '@self';
+
+            jQuery('#edit_project_id').val(project.id);
+            jQuery('#edit_project_name').val(project.name);
+            ['type', 'repo_url', 'source_path', 'target_dir'].forEach(name => this.fields.field(name).val(project[name]));
+            this.fields.field('is_private').prop('checked', !!project.is_private);
+            this.fields.field('access_token').val('');
+            this.fields.field('respect_gitignore').prop('checked', !!project.respect_gitignore);
+
+            // Name, Typ und Zielordner des Installers selbst sind fest vorgegeben
+            jQuery('#edit_name_section, #edit_type_section, #edit_target_dir_section').toggle(!isSelf);
+
+            this.fields.togglePrivate(false);
+            this.fields.updateTarget();
+            this.fields.loadVersions(project.version);
+            this.modal.fadeIn(300);
+        }).catch(error => alert('Fehler beim Laden des Projekts: ' + error.message));
+    }
+
+    close() {
+        this.modal.fadeOut(300);
+        this.form[0].reset();
+        this.setSaving(false);
+    }
+
+    save() {
+        this.setSaving(true);
+        GithubInstallerApi.post('update_github_project', Object.assign(this.fields.values(), {
+            project_id: jQuery('#edit_project_id').val(),
+            name: jQuery('#edit_project_name').val()
+        })).then(() => location.reload()).catch(error => {
+            alert('Fehler beim Speichern: ' + error.message);
+            this.setSaving(false);
+        });
+    }
+
+    setSaving(isSaving) {
+        this.saveButton.prop('disabled', isSaving).html(isSaving
+            ? '<span class="dashicons dashicons-update"></span> Speichert...'
+            : '<span class="dashicons dashicons-yes"></span> Änderungen speichern');
+    }
+}
+
+class GithubInstallerPage {
+    constructor() {
+        this.fields = new GithubProjectFields('', '#version-loading');
+        this.editModal = new GithubEditModal();
+        this.bindEvents();
+    }
+
+    bindEvents() {
+        jQuery('#save_as_project').on('change', event => this.toggleProjectName(event.currentTarget.checked));
+        jQuery('#github-project-form').on('submit', () => this.validateForm());
+        jQuery(document).on('click', '.github-sync-btn', event => this.sync(jQuery(event.currentTarget)));
+        jQuery(document).on('click', '.github-delete-btn', event => this.remove(jQuery(event.currentTarget)));
+        jQuery(document).on('click', '.github-check-self-btn', event => this.checkSelf(jQuery(event.currentTarget)));
+    }
+
+    toggleProjectName(isVisible) {
+        var nameField = jQuery('#project_name');
+        var repoName = this.fields.repoName();
+
+        jQuery('#project_name_section')[isVisible ? 'slideDown' : 'slideUp']();
+        if (isVisible && !nameField.val() && repoName) {
+            nameField.val(repoName.charAt(0).toUpperCase() + repoName.slice(1));
+        }
+    }
+
+    validateForm() {
+        if (jQuery('#save_as_project').is(':checked') && !jQuery('#project_name').val()) {
             alert('Bitte geben Sie einen Projektnamen ein oder deaktivieren Sie "Als Projekt speichern".');
-            jQuery('#project_name').focus();
+            jQuery('#project_name').trigger('focus');
             return false;
         }
-
-        // Check if repo URL is provided
-        if (!repoUrl) {
-            e.preventDefault();
-            alert('Bitte geben Sie eine GitHub Repository URL ein.');
-            jQuery('#repo_url').focus();
-            return false;
-        }
-
-        // Warning if no version selected
-        if (!version) {
+        if (!jQuery('#version').val()) {
             return confirm('Sie haben keine Version ausgewählt. Es wird die neueste Version vom Hauptbranch verwendet. Fortfahren?');
         }
-
         return true;
-    });
+    }
 
-    // Sync project button handler
-    jQuery(document).on('click', '.github-sync-btn', function() {
-        var projectId = jQuery(this).data('project-id');
-        var button = jQuery(this);
-        var statusRow = jQuery('.github-sync-status-row[data-project-id="' + projectId + '"]');
-        var statusDiv = jQuery('.github-sync-status[data-project-id="' + projectId + '"]');
+    showStatus(projectId, state, message, debug) {
+        var byId = '[data-project-id="' + projectId + '"]';
+        var status = jQuery('.github-sync-status' + byId);
 
-        button.prop('disabled', true).html('<span class="dashicons dashicons-update"></span> Lädt...');
-        statusRow.show();
-        statusDiv.removeClass('success error').addClass('loading').text('Synchronisierung läuft...').show();
-
-        jQuery.ajax({
-            url: github_installer.ajax_url,
-            type: 'POST',
-            data: {
-                action: 'sync_github_project',
-                nonce: github_installer.nonce,
-                project_id: projectId
-            },
-            success: function(response) {
-                button.prop('disabled', false).html('<span class="dashicons dashicons-update"></span> Update');
-                if (response.success) {
-                    statusDiv.removeClass('loading error').addClass('success').html('✓ ' + response.data);
-                    setTimeout(function() {
-                        location.reload();
-                    }, 1500);
-                } else {
-                    var errorData = response.data;
-                    var message, debug;
-                    if (errorData && typeof errorData === 'object') {
-                        message = errorData.message || 'Unbekannter Fehler';
-                        debug = errorData.debug || null;
-                    } else {
-                        message = errorData || 'Unbekannter Fehler';
-                        debug = null;
-                    }
-                    console.error('[WP-Git-Installer] Sync-Fehler:', message, debug ? '\nDebug:\n' + debug : '');
-                    var html = '✗ Fehler: ' + message;
-                    if (debug) {
-                        html += '<details style="margin-top:6px;font-size:0.85em;white-space:pre-wrap;"><summary>Details anzeigen</summary>' + debug + '</details>';
-                    }
-                    statusDiv.removeClass('loading success').addClass('error').html(html);
-                }
-            },
-            error: function(xhr, textStatus, errorThrown) {
-                button.prop('disabled', false).html('<span class="dashicons dashicons-update"></span> Update');
-                var detail = 'HTTP ' + xhr.status + ' ' + (errorThrown || textStatus);
-                console.error('[WP-Git-Installer] AJAX-Fehler beim Synchronisieren:', detail, xhr.responseText);
-                statusDiv.removeClass('loading success').addClass('error').html('✗ Verbindungsfehler: ' + detail);
-            }
-        });
-    });
-
-    // Delete project button handler
-    jQuery(document).on('click', '.github-delete-btn', function() {
-        var projectId = jQuery(this).data('project-id');
-
-        if (!confirm('Möchten Sie dieses Projekt wirklich löschen?\n\nDas Plugin selbst wird nicht deinstalliert, nur die Projektverwaltung wird entfernt.')) {
-            return;
+        jQuery('.github-sync-status-row' + byId).show();
+        status.removeClass('success error loading').addClass(state).text(message).show();
+        if (debug) {
+            jQuery('<details></details>').append(jQuery('<summary></summary>').text('Details anzeigen'), document.createTextNode(debug)).appendTo(status);
         }
+    }
 
-        var button = jQuery(this);
+    sync(button) {
+        var projectId = button.data('project-id');
+
         button.prop('disabled', true);
+        this.showStatus(projectId, 'loading', 'Synchronisierung läuft...');
 
-        jQuery.ajax({
-            url: github_installer.ajax_url,
-            type: 'POST',
-            data: {
-                action: 'delete_github_project',
-                nonce: github_installer.nonce,
-                project_id: projectId
-            },
-            success: function(response) {
-                if (response.success) {
-                    // Fade out the row and reload
-                    jQuery('tr[data-project-id="' + projectId + '"]').fadeOut(300, function() {
-                        location.reload();
-                    });
-                } else {
-                    alert('Fehler beim Löschen: ' + response.data);
-                    button.prop('disabled', false);
-                }
-            },
-            error: function() {
-                alert('Ein Fehler ist beim Löschen des Projekts aufgetreten.');
-                button.prop('disabled', false);
-            }
-        });
-    });
-
-    // Edit project button handler
-    jQuery(document).on('click', '.github-edit-btn', function() {
-        var projectId = jQuery(this).data('project-id');
-        openEditModal(projectId);
-    });
-
-    // Modal close handlers
-    jQuery(document).on('click', '.github-modal-close, .github-modal-overlay', function() {
-        closeEditModal();
-    });
-
-    // Prevent closing when clicking inside modal content
-    jQuery(document).on('click', '.github-modal-content', function(e) {
-        e.stopPropagation();
-    });
-
-    // Edit form private checkbox handler
-    jQuery('#edit_is_private').change(function() {
-        if(this.checked) {
-            jQuery('#edit_access_token_section').slideDown();
-        } else {
-            jQuery('#edit_access_token_section').slideUp();
-        }
-        // Reload versions when private status changes
-        loadEditVersions();
-    });
-
-    // Load versions when repo URL or access token changes in edit form
-    jQuery('#edit_repo_url, #edit_access_token').on('input', function() {
-        clearTimeout(versionTimer);
-        versionTimer = setTimeout(loadEditVersions, 800);
-    });
-
-    // Edit form submit handler
-    jQuery('#edit-project-form').on('submit', function(e) {
-        e.preventDefault();
-
-        var projectId = jQuery('#edit_project_id').val();
-        var formData = {
-            action: 'update_github_project',
-            nonce: github_installer.nonce,
-            project_id: projectId,
-            name: jQuery('#edit_project_name').val(),
-            repo_url: jQuery('#edit_repo_url').val(),
-            is_private: jQuery('#edit_is_private').is(':checked'),
-            access_token: jQuery('#edit_access_token').val(),
-            version: jQuery('#edit_version').val(),
-            respect_gitignore: jQuery('#edit_respect_gitignore').is(':checked')
-        };
-
-        var saveBtn = jQuery('#save-project-btn');
-        saveBtn.prop('disabled', true).html('<span class="dashicons dashicons-update"></span> Speichert...');
-
-        jQuery.ajax({
-            url: github_installer.ajax_url,
-            type: 'POST',
-            data: formData,
-            success: function(response) {
-                if (response.success) {
-                    closeEditModal();
-                    location.reload();
-                } else {
-                    alert('Fehler beim Speichern: ' + response.data);
-                    saveBtn.prop('disabled', false).html('<span class="dashicons dashicons-yes"></span> Änderungen speichern');
-                }
-            },
-            error: function() {
-                alert('Ein Fehler ist beim Speichern des Projekts aufgetreten.');
-                saveBtn.prop('disabled', false).html('<span class="dashicons dashicons-yes"></span> Änderungen speichern');
-            }
-        });
-    });
-
-    // Function to open edit modal
-    function openEditModal(projectId) {
-        jQuery.ajax({
-            url: github_installer.ajax_url,
-            type: 'POST',
-            data: {
-                action: 'get_github_project',
-                nonce: github_installer.nonce,
-                project_id: projectId
-            },
-            success: function(response) {
-                if (response.success) {
-                    var project = response.data;
-
-                    // Populate form fields
-                    jQuery('#edit_project_id').val(project.id);
-                    jQuery('#edit_project_name').val(project.name);
-                    jQuery('#edit_repo_url').val(project.repo_url);
-                    jQuery('#edit_is_private').prop('checked', project.is_private);
-                    jQuery('#edit_access_token').val(''); // Clear token field for security
-                    jQuery('#edit_respect_gitignore').prop('checked', !!project.respect_gitignore);
-
-                    // Show/hide access token section
-                    if (project.is_private) {
-                        jQuery('#edit_access_token_section').show();
-                    } else {
-                        jQuery('#edit_access_token_section').hide();
-                    }
-
-                    // Load versions
-                    loadEditVersions(project.version);
-
-                    // Show modal
-                    jQuery('#edit-project-modal').fadeIn(300);
-                } else {
-                    alert('Fehler beim Laden des Projekts: ' + response.data);
-                }
-            },
-            error: function() {
-                alert('Ein Fehler ist beim Laden des Projekts aufgetreten.');
-            }
+        GithubInstallerApi.post('sync_github_project', { project_id: projectId }).then(message => {
+            this.showStatus(projectId, 'success', '✓ ' + message);
+            setTimeout(() => location.reload(), 2500);
+        }).catch(error => {
+            button.prop('disabled', false);
+            console.error('[WP-Git-Installer] Sync-Fehler:', error.message, error.debug || '');
+            this.showStatus(projectId, 'error', '✗ ' + error.message, error.debug);
         });
     }
 
-    // Function to close edit modal
-    function closeEditModal() {
-        jQuery('#edit-project-modal').fadeOut(300);
-        jQuery('#edit-project-form')[0].reset();
-        jQuery('#save-project-btn').prop('disabled', false).html('<span class="dashicons dashicons-yes"></span> Änderungen speichern');
+    checkSelf(button) {
+        button.prop('disabled', true);
+        this.showStatus('@self', 'loading', 'Prüfe auf Updates...');
+
+        GithubInstallerApi.post('check_github_installer', {})
+            .then(result => this.showStatus('@self', result.up_to_date ? 'success' : 'loading', result.message))
+            .catch(error => this.showStatus('@self', 'error', '✗ ' + error.message))
+            .then(() => button.prop('disabled', false));
     }
 
-    // Function to load versions for edit modal
-    function loadEditVersions(selectedVersion) {
-        var repoUrl = jQuery('#edit_repo_url').val();
-        var isPrivate = jQuery('#edit_is_private').is(':checked');
-        var accessToken = jQuery('#edit_access_token').val();
+    remove(button) {
+        var projectId = button.data('project-id');
 
-        // Clear previous state
-        jQuery('#edit_version').html('<option value="">-- Bitte warten, lade Versionen... --</option>');
-
-        if (!repoUrl || repoUrl.length < 10) {
+        if (!confirm('Möchten Sie dieses Projekt wirklich löschen?\n\nDas Plugin/Theme selbst wird nicht deinstalliert, nur die Projektverwaltung wird entfernt.')) {
             return;
         }
 
-        // Show loading
-        jQuery('#edit-version-loading').show();
-
-        jQuery.ajax({
-            url: github_installer.ajax_url,
-            type: 'POST',
-            data: {
-                action: 'get_github_versions',
-                nonce: github_installer.nonce,
-                repo_url: repoUrl,
-                is_private: isPrivate,
-                access_token: accessToken
-            },
-            success: function(response) {
-                jQuery('#edit-version-loading').hide();
-
-                if (response.success && response.data.length > 0) {
-                    var versions = response.data;
-                    var versionSelect = jQuery('#edit_version');
-                    versionSelect.empty();
-                    versionSelect.append(jQuery('<option></option>').attr('value', '').text('-- Wählen Sie eine Version --'));
-                    jQuery.each(versions, function(index, version) {
-                        var option = jQuery('<option></option>').attr('value', version).text(version);
-                        if (selectedVersion && version === selectedVersion) {
-                            option.attr('selected', 'selected');
-                        }
-                        versionSelect.append(option);
-                    });
-                } else {
-                    jQuery('#edit_version').html('<option value="">Keine Versionen/Tags gefunden</option>');
-                    console.error('Keine Versionen gefunden:', response.data);
-                }
-            },
-            error: function(xhr, status, error) {
-                jQuery('#edit-version-loading').hide();
-                jQuery('#edit_version').html('<option value="">Fehler beim Laden der Versionen</option>');
-                console.error('Fehler beim Laden der Versionen:', error);
-            }
+        button.prop('disabled', true);
+        GithubInstallerApi.post('delete_github_project', { project_id: projectId }).then(() => location.reload()).catch(error => {
+            alert('Fehler beim Löschen: ' + error.message);
+            button.prop('disabled', false);
         });
     }
+}
+
+jQuery(function() {
+    new GithubInstallerPage();
 });
