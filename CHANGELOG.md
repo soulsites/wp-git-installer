@@ -1,5 +1,9 @@
 # Changelog
 
+## Version 2.3.0
+
+- **Gespeicherte Access-Tokens**: Tokens zentral unter einem Namen speichern und bei privaten Repositories auswählen oder weiterhin individuell eingeben. Wird ein Token ersetzt, gilt er sofort für alle Projekte, die ihn verwenden.
+
 ## Version 2.2.1
 
 - Icons in Buttons sitzen wieder mittig.

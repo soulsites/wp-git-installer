@@ -2,7 +2,7 @@
 /**
  * Plugin Name: GitHub Plugin Installer
  * Description: Install or update WordPress plugins and themes directly from GitHub repositories with multi-project support and modern Material Design 3 UI
- * Version: 2.2.1
+ * Version: 2.3.0
  * Author: Christian Wedel
  */
 
@@ -18,8 +18,9 @@ define('AGPI_DIR', __DIR__);
 require_once AGPI_DIR . '/includes/class-agpi-git.php';
 require_once AGPI_DIR . '/includes/class-agpi-project.php';
 require_once AGPI_DIR . '/includes/class-agpi-project-store.php';
+require_once AGPI_DIR . '/includes/class-agpi-token-store.php';
 require_once AGPI_DIR . '/includes/class-agpi-deployer.php';
 require_once AGPI_DIR . '/includes/class-agpi-admin.php';
 
-$agpi_admin = new AGPI_Admin(new AGPI_Project_Store());
+$agpi_admin = new AGPI_Admin(new AGPI_Project_Store(), new AGPI_Token_Store());
 $agpi_admin->register();

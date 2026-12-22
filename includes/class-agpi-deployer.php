@@ -21,9 +21,9 @@ class AGPI_Deployer {
     private $git;
     private $backup_dir = '';
 
-    public function __construct(AGPI_Project $project) {
+    public function __construct(AGPI_Project $project, $access_token = '') {
         $this->project = $project;
-        $this->git     = new AGPI_Git($project->repo_url, $project->get_token());
+        $this->git     = new AGPI_Git($project->repo_url, $access_token);
     }
 
     /** Protokoll der Git-Schritte. */

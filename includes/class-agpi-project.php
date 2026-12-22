@@ -21,7 +21,10 @@ class AGPI_Project {
     /** Abweichender Zielordner, '' = Standard (siehe get_target_name()). */
     public $target_dir;
     public $is_private;
+    /** Individuell eingegebener Token; leer, wenn $token_id gesetzt ist. */
     public $access_token;
+    /** ID eines gespeicherten Tokens (AGPI_Token_Store), '' = individueller Token. */
+    public $token_id;
     public $version;
     public $respect_gitignore;
     public $last_synced;
@@ -37,6 +40,7 @@ class AGPI_Project {
             'target_dir'        => '',
             'is_private'        => false,
             'access_token'      => '',
+            'token_id'          => '',
             'version'           => '',
             'respect_gitignore' => false,
             'last_synced'       => '',
@@ -49,7 +53,8 @@ class AGPI_Project {
         $this->source_path       = self::clean_path($data['source_path']);
         $this->target_dir        = self::clean_path($data['target_dir']);
         $this->is_private        = (bool) $data['is_private'];
-        $this->access_token      = sanitize_text_field($data['access_token']);
+        $this->token_id          = $this->is_private ? sanitize_title($data['token_id']) : '';
+        $this->access_token      = $this->token_id === '' ? sanitize_text_field($data['access_token']) : '';
         $this->version           = sanitize_text_field($data['version']);
         $this->respect_gitignore = (bool) $data['respect_gitignore'];
         $this->last_synced       = (string) $data['last_synced'];
@@ -117,11 +122,6 @@ class AGPI_Project {
 
     public function get_target_path() {
         return $this->get_root_dir() . '/' . $this->get_target_name();
-    }
-
-    /** Der Token zählt nur bei privaten Repositories. */
-    public function get_token() {
-        return $this->is_private ? $this->access_token : '';
     }
 
     private static function clean_path($path) {

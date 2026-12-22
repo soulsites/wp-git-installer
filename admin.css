@@ -391,6 +391,15 @@
     padding: 8px var(--spacing-sm) !important;
 }
 
+#access_token_custom,
+#edit_access_token_custom {
+    margin-top: var(--spacing-md);
+}
+
+#github-token-form {
+    margin-top: var(--spacing-lg);
+}
+
 div.project-actions {
     margin-top: var(--spacing-md);
 }
