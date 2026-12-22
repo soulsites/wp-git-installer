@@ -590,7 +590,16 @@ div.project-actions {
 
 .plugins_page_github-plugin-installer .dashicons {
     transition: all var(--transition-normal);
-    margin-left: -5px !important;
+}
+
+/* WordPress setzt für Icons in Buttons eine eigene Zeilenhöhe, dadurch sitzen sie zu tief */
+.plugins_page_github-plugin-installer .button .dashicons {
+    width: 20px !important;
+    height: 20px !important;
+    margin: 0 !important;
+    font-size: 20px !important;
+    line-height: 1 !important;
+    vertical-align: middle !important;
 }
 
 .github-sync-btn .dashicons-update {

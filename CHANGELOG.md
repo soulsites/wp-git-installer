@@ -1,5 +1,10 @@
 # Changelog
 
+## Version 2.2.1
+
+- Icons in Buttons sitzen wieder mittig.
+- Karte „Installer aktualisieren“ steht jetzt unter den gespeicherten Projekten.
+
 ## Version 2.2.0
 
 ### Neu

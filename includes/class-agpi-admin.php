@@ -331,8 +331,6 @@ class AGPI_Admin {
         <div class="wrap github-installer-container">
             <h1><?php echo esc_html(get_admin_page_title()); ?></h1>
 
-            <?php $this->render_self_card(); ?>
-
             <!-- Installation/Update Form -->
             <div class="github-card">
                 <h2>Plugin oder Theme installieren / aktualisieren</h2>
@@ -478,6 +476,8 @@ class AGPI_Admin {
                 </div>
             </div>
             <?php endif; ?>
+
+            <?php $this->render_self_card(); ?>
 
             <!-- Edit Project Modal -->
             <div id="edit-project-modal" class="github-modal" style="display: none;">
