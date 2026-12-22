@@ -22,7 +22,9 @@ This plugin is designed for:
 - Preview repository contents before installation
 - Select specific versions (tags) of a plugin to install
 - Support for private repositories using GitHub Personal Access Tokens
-- Automatic plugin folder naming based on the repository name
+- **Themes**: Install and synchronize themes as well as plugins
+- **Editable paths**: Deploy a subfolder of a repository (monorepos) and choose the target folder; by default the repository root and the repository name are used
+- **Self-update**: The installer checks for and installs updates of itself from its own Git repository
 - Track last synchronization time for each project
 
 ## Installation
@@ -60,6 +62,19 @@ The synchronization feature allows you to quickly update any saved project:
 2. Click the "Synchronisieren" (Synchronize) button.
 3. The plugin will automatically fetch the latest version from Git and update the plugin.
 4. You'll see a status message indicating success or failure.
+
+### Themes and Subfolders
+
+- **Typ**: `Plugin` installs into `wp-content/plugins/`, `Theme` into `wp-content/themes/`.
+- **Unterordner im Repository**: Path inside the repository, e.g. `plugins/my-plugin`. Empty = repository root.
+- **Zielordner**: Folder name on the server. Empty = lowercase repository name, or the name of the subfolder. Themes may be nested one level deeper (`group/my-theme`).
+- Subfolder deployments replace the target folder completely and contain no `.git`; files that exist only on the server are removed.
+- An existing folder that does not belong to the project is kept as `<folder>-backup-<timestamp>`.
+- Changing the type or target of a saved project does not remove the previously installed folder.
+
+### Updating the Installer
+
+The "Installer aktualisieren" card shows the installed version. "Auf Updates prüfen" compares the installed commit with the repository, "Installer aktualisieren" installs it. Repository URL, version, subfolder and token can be changed with the edit button. Local changes to the installer are overwritten.
 
 ## Requirements
 

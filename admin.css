@@ -377,7 +377,7 @@
     color: var(--text-secondary) !important;
     border: none !important;
     letter-spacing: var(--letter-spacing-normal) !important;
-    text-wrap-mode: nowrap;
+    overflow-wrap: anywhere;
 }
 
 .project-actions {
@@ -387,11 +387,26 @@
     align-items: center !important;
 }
 
+.plugins_page_github-plugin-installer .project-actions .button-small {
+    padding: 8px var(--spacing-sm) !important;
+}
+
+div.project-actions {
+    margin-top: var(--spacing-md);
+}
+
+.github-project-path {
+    margin: var(--spacing-xs) 0 0 !important;
+    font-size: 13px !important;
+    color: var(--text-secondary);
+}
+
 /* ========================================
    Status Messages
    ======================================== */
 
 .github-sync-status {
+    white-space: pre-line;
     font-size: 14px;
     padding: var(--spacing-md) var(--spacing-lg);
     border-radius: var(--radius-sm);
