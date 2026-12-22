@@ -12,9 +12,11 @@ class AGPI_Admin {
     const FORM_NONCE = 'github_installer_install';
 
     private $store;
+    private $tokens;
 
-    public function __construct(AGPI_Project_Store $store) {
-        $this->store = $store;
+    public function __construct(AGPI_Project_Store $store, AGPI_Token_Store $tokens) {
+        $this->store  = $store;
+        $this->tokens = $tokens;
     }
 
     public function register() {
@@ -31,6 +33,8 @@ class AGPI_Admin {
             'get_github_project'     => 'ajax_get',
             'sync_github_project'    => 'ajax_sync',
             'check_github_installer' => 'ajax_check_self',
+            'save_github_token'      => 'ajax_save_token',
+            'delete_github_token'    => 'ajax_delete_token',
         );
         foreach ($ajax_actions as $action => $method) {
             add_action('wp_ajax_' . $action, function () use ($method) {
@@ -61,10 +65,10 @@ class AGPI_Admin {
     private function handle_form() {
         check_admin_referer(self::FORM_NONCE, 'github_installer_form_nonce');
 
-        $project  = $this->project_from_request();
-        $deployer = new AGPI_Deployer($project);
+        $project = $this->project_from_request();
 
         try {
+            $deployer = $this->create_deployer($project);
             $this->render_notice('success', $deployer->deploy());
         } catch (Exception $e) {
             $this->render_notice('error', $e->getMessage());
@@ -104,7 +108,7 @@ class AGPI_Admin {
 
     private function ajax_sync() {
         $project  = $this->requested_project();
-        $deployer = new AGPI_Deployer($project);
+        $deployer = $this->create_deployer($project);
 
         try {
             $message = $deployer->deploy();
@@ -123,7 +127,7 @@ class AGPI_Admin {
     }
 
     private function ajax_check_self() {
-        $deployer  = new AGPI_Deployer($this->store->get_self());
+        $deployer  = $this->create_deployer($this->store->get_self());
         $installed = $deployer->get_installed_commit();
         $remote    = $deployer->get_remote_commit();
 
@@ -160,7 +164,7 @@ class AGPI_Admin {
             $project->type       = $existing->type;
             $project->target_dir = $existing->target_dir;
         }
-        if ($project->access_token === '') {
+        if ($project->token_id === '' && $project->access_token === '') {
             $project->access_token = $existing->access_token;
         }
 
@@ -176,6 +180,23 @@ class AGPI_Admin {
         }
 
         return 'Projekt erfolgreich gelöscht!';
+    }
+
+    private function ajax_save_token() {
+        $this->tokens->save($this->input('name'), $this->input('token'));
+
+        return 'Token gespeichert.';
+    }
+
+    private function ajax_delete_token() {
+        $token_id = $this->input('token_id');
+        $used_by  = $this->projects_using_token($token_id);
+        if ($used_by) {
+            throw new RuntimeException('Der Token wird noch verwendet von: ' . implode(', ', $used_by));
+        }
+        $this->tokens->delete($token_id);
+
+        return 'Token gelöscht.';
     }
 
     private function ajax_get() {
@@ -217,7 +238,7 @@ class AGPI_Admin {
     private function github_api($endpoint) {
         $project = $this->project_from_request();
         // Beim Bearbeiten ist das Token-Feld leer - dann den gespeicherten Token verwenden.
-        if ($project->access_token === '' && $this->input('project_id') !== '') {
+        if ($project->token_id === '' && $project->access_token === '' && $this->input('project_id') !== '') {
             $project->access_token = $this->requested_project()->access_token;
         }
 
@@ -226,8 +247,9 @@ class AGPI_Admin {
         }
 
         $headers = array('Accept' => 'application/vnd.github.v3+json', 'User-Agent' => 'WordPress/GitHub Plugin Installer');
-        if ($project->get_token() !== '') {
-            $headers['Authorization'] = 'token ' . $project->get_token();
+        $token = $this->tokens->resolve($project);
+        if ($token !== '') {
+            $headers['Authorization'] = 'token ' . $token;
         }
 
         $response = wp_remote_get('https://api.github.com/repos/' . $match[1] . $endpoint, array('headers' => $headers));
@@ -260,6 +282,7 @@ class AGPI_Admin {
             'target_dir'        => $this->input('target_dir'),
             'is_private'        => $this->input_bool('is_private'),
             'access_token'      => $this->input('access_token'),
+            'token_id'          => $this->input('token_id'),
             'version'           => $this->input('version'),
             'respect_gitignore' => $this->input_bool('respect_gitignore'),
         ));
@@ -279,6 +302,23 @@ class AGPI_Admin {
             throw new InvalidArgumentException('Name und Repository URL sind erforderlich.');
         }
         $project->validate();
+        $this->tokens->resolve($project); // wirft, wenn der gewählte Token nicht existiert
+    }
+
+    private function create_deployer(AGPI_Project $project) {
+        return new AGPI_Deployer($project, $this->tokens->resolve($project));
+    }
+
+    /** @return string[] Namen aller Projekte, die den gespeicherten Token nutzen. */
+    private function projects_using_token($token_id) {
+        $names = array();
+        foreach (array_merge(array_values($this->store->all()), array($this->store->get_self())) as $project) {
+            if ($project->token_id === $token_id) {
+                $names[] = $project->name;
+            }
+        }
+
+        return $names;
     }
 
     /** Projektdaten für den Browser - ohne Token. */
@@ -290,6 +330,68 @@ class AGPI_Admin {
     }
 
     /* ---------- Ausgabe ---------- */
+
+    private function render_token_select($id) {
+        ?>
+        <label for="<?php echo esc_attr($id); ?>">Token auswählen</label>
+        <select id="<?php echo esc_attr($id); ?>" name="token_id" class="regular-text">
+            <?php foreach ($this->tokens->all() as $token): ?>
+                <option value="<?php echo esc_attr($token['id']); ?>"><?php echo esc_html($token['name']); ?></option>
+            <?php endforeach; ?>
+            <option value="">Individuell eingeben</option>
+        </select>
+        <?php
+    }
+
+    private function render_token_card() {
+        $tokens = $this->tokens->all();
+        ?>
+        <div class="github-card">
+            <h2>Access Tokens</h2>
+            <p class="description">Gespeicherte Tokens können bei jedem privaten Repository ausgewählt werden.</p>
+
+            <?php if ($tokens): ?>
+            <table class="wp-list-table widefat fixed striped projects-table">
+                <thead>
+                    <tr>
+                        <th style="width: 30%;">Name</th>
+                        <th style="width: 20%;">Token</th>
+                        <th style="width: 35%;">Verwendet von</th>
+                        <th style="width: 15%;">Aktionen</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <?php foreach ($tokens as $token): ?>
+                        <tr>
+                            <td><strong><?php echo esc_html($token['name']); ?></strong></td>
+                            <td>••••<?php echo esc_html(substr($token['token'], -4)); ?></td>
+                            <td><?php echo esc_html(implode(', ', $this->projects_using_token($token['id'])) ?: '–'); ?></td>
+                            <td class="project-actions">
+                                <button type="button" class="button button-small github-delete-btn github-token-delete-btn" data-token-id="<?php echo esc_attr($token['id']); ?>" title="Token löschen">
+                                    <span class="dashicons dashicons-trash"></span>
+                                </button>
+                            </td>
+                        </tr>
+                    <?php endforeach; ?>
+                </tbody>
+            </table>
+            <?php endif; ?>
+
+            <form id="github-token-form">
+                <div class="form-section">
+                    <label for="new_token_name">Name</label>
+                    <input type="text" id="new_token_name" class="regular-text" required placeholder="z.B. Mein GitHub-Account">
+                    <p class="description">Ein vorhandener Token mit gleichem Namen wird ersetzt – für alle Projekte, die ihn verwenden.</p>
+                </div>
+                <div class="form-section">
+                    <label for="new_token_value">Token</label>
+                    <input type="password" id="new_token_value" class="regular-text" required autocomplete="new-password">
+                </div>
+                <button type="submit" class="button button-primary">Token speichern</button>
+            </form>
+        </div>
+        <?php
+    }
 
     private function render_self_card() {
         $self     = $this->store->get_self();
@@ -331,8 +433,6 @@ class AGPI_Admin {
         <div class="wrap github-installer-container">
             <h1><?php echo esc_html(get_admin_page_title()); ?></h1>
 
-            <?php $this->render_self_card(); ?>
-
             <!-- Installation/Update Form -->
             <div class="github-card">
                 <h2>Plugin oder Theme installieren / aktualisieren</h2>
@@ -372,11 +472,14 @@ class AGPI_Admin {
                     </div>
 
                     <div class="form-section" id="access_token_section" style="display: none;">
-                        <label for="access_token">GitHub Access Token</label>
-                        <input type="password" id="access_token" name="access_token" class="regular-text">
-                        <p class="description">
-                            Token erstellen unter: <a href="https://github.com/settings/tokens" target="_blank">GitHub Settings → Personal access tokens</a>
-                        </p>
+                        <?php $this->render_token_select('token_id'); ?>
+                        <div id="access_token_custom">
+                            <label for="access_token">GitHub Access Token</label>
+                            <input type="password" id="access_token" name="access_token" class="regular-text" autocomplete="new-password">
+                            <p class="description">
+                                Token erstellen unter: <a href="https://github.com/settings/tokens" target="_blank">GitHub Settings → Personal access tokens</a>
+                            </p>
+                        </div>
                     </div>
 
                     <div class="form-section" id="version_section" style="display: none;">
@@ -479,6 +582,10 @@ class AGPI_Admin {
             </div>
             <?php endif; ?>
 
+            <?php $this->render_token_card(); ?>
+
+            <?php $this->render_self_card(); ?>
+
             <!-- Edit Project Modal -->
             <div id="edit-project-modal" class="github-modal" style="display: none;">
                 <div class="github-modal-overlay"></div>
@@ -532,12 +639,14 @@ class AGPI_Admin {
                             </div>
 
                             <div class="form-section" id="edit_access_token_section" style="display: none;">
-                                <label for="edit_access_token">GitHub Access Token</label>
-                                <input type="password" id="edit_access_token" name="access_token" class="regular-text" placeholder="Token eingeben oder leer lassen, um das bestehende zu behalten">
-                                <p class="description">
-                                    Leer lassen, um das bestehende Token zu behalten. Token erstellen unter:
-                                    <a href="https://github.com/settings/tokens" target="_blank">GitHub Settings → Personal access tokens</a>
-                                </p>
+                                <?php $this->render_token_select('edit_token_id'); ?>
+                                <div id="edit_access_token_custom">
+                                    <label for="edit_access_token">GitHub Access Token</label>
+                                    <input type="password" id="edit_access_token" name="access_token" class="regular-text" autocomplete="new-password" placeholder="Leer lassen, um das bestehende Token zu behalten">
+                                    <p class="description">
+                                        Leer lassen, um das bestehende Token zu behalten. Token erstellen unter: <a href="https://github.com/settings/tokens" target="_blank">GitHub Settings → Personal access tokens</a>
+                                    </p>
+                                </div>
                             </div>
 
                             <div class="form-section" id="edit_version_section">

@@ -10,6 +10,7 @@ class GithubProjectFields {
         this.requestId = 0;
         this.bindEvents();
         this.updateTarget();
+        this.toggleCustomToken();
     }
 
     field(name) {
@@ -19,6 +20,10 @@ class GithubProjectFields {
     bindEvents() {
         this.field('is_private').on('change', () => {
             this.togglePrivate(true);
+            this.loadVersions();
+        });
+        this.field('token_id').on('change', () => {
+            this.toggleCustomToken();
             this.loadVersions();
         });
         this.field('repo_url').add(this.field('access_token')).on('input', () => {
@@ -43,6 +48,19 @@ class GithubProjectFields {
         }
     }
 
+    /** Das Eingabefeld erscheint nur bei "Individuell eingeben". */
+    toggleCustomToken() {
+        this.field('access_token_custom').toggle(this.field('token_id').val() === '');
+    }
+
+    /** null = Vorauswahl: erster gespeicherter Token. */
+    selectToken(tokenId) {
+        var select = this.field('token_id');
+
+        select.val(tokenId === null ? select.find('option').first().val() : tokenId);
+        this.toggleCustomToken();
+    }
+
     repoName() {
         return this.field('repo_url').val().trim().replace(/\/+$/, '').split('/').pop().replace(/\.git$/, '');
     }
@@ -64,6 +82,7 @@ class GithubProjectFields {
             source_path: this.field('source_path').val(),
             target_dir: this.field('target_dir').val(),
             is_private: this.field('is_private').is(':checked'),
+            token_id: this.field('token_id').val(),
             access_token: this.field('access_token').val(),
             version: this.field('version').val(),
             respect_gitignore: this.field('respect_gitignore').is(':checked')
@@ -105,6 +124,7 @@ class GithubProjectFields {
             project_id: this.projectId(),
             repo_url: values.repo_url,
             is_private: values.is_private,
+            token_id: values.token_id,
             access_token: values.access_token
         }).then(
             versions => ['-- Neuester Stand (Standard-Branch) --', versions],
@@ -179,6 +199,7 @@ class GithubEditModal {
             // Name, Typ und Zielordner des Installers selbst sind fest vorgegeben
             jQuery('#edit_name_section, #edit_type_section, #edit_target_dir_section').toggle(!isSelf);
 
+            this.fields.selectToken(project.is_private ? project.token_id : null);
             this.fields.togglePrivate(false);
             this.fields.updateTarget();
             this.fields.loadVersions(project.version);
@@ -210,10 +231,35 @@ class GithubEditModal {
     }
 }
 
+class GithubTokenManager {
+    constructor() {
+        jQuery('#github-token-form').on('submit', event => {
+            event.preventDefault();
+            this.save();
+        });
+        jQuery(document).on('click', '.github-token-delete-btn', event => this.remove(jQuery(event.currentTarget).data('token-id')));
+    }
+
+    save() {
+        this.send('save_github_token', { name: jQuery('#new_token_name').val(), token: jQuery('#new_token_value').val() });
+    }
+
+    remove(tokenId) {
+        if (confirm('Möchten Sie diesen Token wirklich löschen?')) {
+            this.send('delete_github_token', { token_id: tokenId });
+        }
+    }
+
+    send(action, data) {
+        GithubInstallerApi.post(action, data).then(() => location.reload()).catch(error => alert('Fehler: ' + error.message));
+    }
+}
+
 class GithubInstallerPage {
     constructor() {
         this.fields = new GithubProjectFields('', '#version-loading');
         this.editModal = new GithubEditModal();
+        this.tokenManager = new GithubTokenManager();
         this.bindEvents();
     }
 
@@ -221,7 +267,7 @@ class GithubInstallerPage {
         jQuery('#save_as_project').on('change', event => this.toggleProjectName(event.currentTarget.checked));
         jQuery('#github-project-form').on('submit', () => this.validateForm());
         jQuery(document).on('click', '.github-sync-btn', event => this.sync(jQuery(event.currentTarget)));
-        jQuery(document).on('click', '.github-delete-btn', event => this.remove(jQuery(event.currentTarget)));
+        jQuery(document).on('click', '.github-delete-btn[data-project-id]', event => this.remove(jQuery(event.currentTarget)));
         jQuery(document).on('click', '.github-check-self-btn', event => this.checkSelf(jQuery(event.currentTarget)));
     }
 

@@ -72,6 +72,10 @@ The synchronization feature allows you to quickly update any saved project:
 - An existing folder that does not belong to the project is kept as `<folder>-backup-<timestamp>`.
 - Changing the type or target of a saved project does not remove the previously installed folder.
 
+### Shared Access Tokens
+
+Save a token once under "Access Tokens" and select it for any private repository, or choose "Individuell eingeben" to enter one for a single project. Saving a token under an existing name replaces it for all projects using it. A token cannot be deleted while a project uses it. Tokens are stored unencrypted in the WordPress database.
+
 ### Updating the Installer
 
 The "Installer aktualisieren" card shows the installed version. "Auf Updates prüfen" compares the installed commit with the repository, "Installer aktualisieren" installs it. Repository URL, version, subfolder and token can be changed with the edit button. Local changes to the installer are overwritten.
